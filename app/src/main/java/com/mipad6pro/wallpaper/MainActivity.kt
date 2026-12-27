@@ -662,11 +662,15 @@ object MiPadWallpaperEngine {
             processedBitmap = renderForMiPad(rawBitmap, targetW, targetH, scaleMode)
 
             // Bước 4: Áp dụng qua WallpaperManager (API 24+ hỗ trợ cờ SYSTEM / LOCK riêng biệt)
-            val wm = WallpaperManager.getInstance(context)
-            // Khóa kích thước gợi ý để HyperOS đồng bộ đúng chiều khi chuyển chế độ
-            runCatching { wm.suggestDesiredDimensions(targetW, targetH) }
-            wm.setBitmap(processedBitmap, null, true, flags)
-            true
+            LiveWallpaperBridge.applyOrSyncWallpaper(
+    context = context,
+    rawBitmap = rawBitmap,
+    processedBitmap = processedBitmap,
+    flags = flags,
+    targetW = targetW,
+    targetH = targetH
+)
+
         } catch (e: Exception) {
             e.printStackTrace()
             false
@@ -1644,6 +1648,7 @@ fun ControlDashboardPane(
         OnlineWallpaperSettingsCard(
             onScheduleChanged = { WallpaperScheduler.syncSchedule(context, config) }
         )
+        LiveWallpaperSettingsCard()
         
         // 4. CARD TỐI ƯU HIỂN THỊ 2.8K MI PAD 6 PRO
         Card(

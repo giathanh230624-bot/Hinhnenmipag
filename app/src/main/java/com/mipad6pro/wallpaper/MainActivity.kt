@@ -832,8 +832,6 @@ object MiPadWallpaperEngine {
         }
     }
 }
-        
-}
 
 // ==============================================================================
 // 4. BỘ LẬP LỊCH CHẠY NGẦM TỰ ĐỘNG (WORKMANAGER)

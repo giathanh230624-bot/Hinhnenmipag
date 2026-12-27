@@ -1725,5 +1725,285 @@ fun GalleryPane(
                     items(displayedList, key = { it }) { uriString ->
                         val isCurrentHome = config.currentHomeUri == uriString
                         val isCurrentLock = config.currentLockUri == uriString
+                        // ==============================================================================
+// DÁN TOÀN BỘ ĐOẠN NÀY ĐỂ THAY THẾ TỪ DÒNG 1728 (WallpaperThumbnailCard) ĐẾN CUỐI FILE
+// ==============================================================================
                         WallpaperThumbnailCard(
-                            uriString =
+                            uriString = uriString,
+                            isCurrentHome = isCurrentHome,
+                            isCurrentLock = isCurrentLock,
+                            onClick = { onImageClick(uriString) },
+                            onDelete = { onRemoveImage(uriString, viewingLockPool) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun WallpaperThumbnailCard(
+    uriString: String,
+    isCurrentHome: Boolean,
+    isCurrentLock: Boolean,
+    onClick: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val context = LocalContext.current
+    val bitmap by produceState<Bitmap?>(initialValue = null, key1 = uriString) {
+        value = ThumbnailCache.loadThumbnail(context, uriString, reqSize = 360)
+    }
+
+    val borderColor = when {
+        isCurrentHome && isCurrentLock -> ComposeColor(0xFF34D399)
+        isCurrentHome -> ComposeColor(0xFF60A5FA)
+        isCurrentLock -> ComposeColor(0xFFFBBF24)
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 10f) // Chuẩn tỷ lệ 16:10 của Xiaomi Mi Pad 6 Pro
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(
+                width = if (isCurrentHome || isCurrentLock) 2.5.dp else 1.dp,
+                color = borderColor,
+                shape = RoundedCornerShape(14.dp)
+            )
+            .clickable(onClick = onClick)
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap!!.asImageBitmap(),
+                contentDescription = "Hình nền",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+            }
+        }
+
+        // Nhãn trạng thái ảnh đang dùng (Chính / Khóa)
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (isCurrentHome) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = ComposeColor(0xDD1D4ED8)
+                ) {
+                    Text(
+                        text = "Chính",
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = ComposeColor.White
+                    )
+                }
+            }
+            if (isCurrentLock) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = ComposeColor(0xDDD97706)
+                ) {
+                    Text(
+                        text = "Khóa",
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = ComposeColor.White
+                    )
+                }
+            }
+        }
+
+        // Nút gỡ ảnh khỏi danh sách
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(6.dp)
+                .size(26.dp)
+                .clip(CircleShape)
+                .background(ComposeColor.Black.copy(alpha = 0.65f))
+                .clickable(onClick = onDelete),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Default.Close,
+                contentDescription = "Gỡ ảnh",
+                tint = ComposeColor.White,
+                modifier = Modifier.size(15.dp)
+            )
+        }
+    }
+}
+
+// ==============================================================================
+// 9. CÁC HỘP THOẠI TIỆN ÍCH (DIALOGS)
+// ==============================================================================
+
+@Composable
+fun QuickApplyImageDialog(
+    uriString: String,
+    onDismiss: () -> Unit,
+    onApplyTarget: (Int) -> Unit
+) {
+    val context = LocalContext.current
+    val preview by produceState<Bitmap?>(initialValue = null, key1 = uriString) {
+        value = ThumbnailCache.loadThumbnail(context, uriString, reqSize = 720)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Đặt nhanh hình nền này") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 10f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (preview != null) {
+                        Image(
+                            bitmap = preview!!.asImageBitmap(),
+                            contentDescription = "Xem trước",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                    }
+                }
+                Text(
+                    text = "Chọn vị trí bạn muốn áp dụng ngay trên Mi Pad 6 Pro:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { onApplyTarget(WallpaperManager.FLAG_SYSTEM) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Default.Home, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Đặt cho Màn hình chính")
+                    }
+                    Button(
+                        onClick = { onApplyTarget(WallpaperManager.FLAG_LOCK) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.secondary,
+                            contentColor = MaterialTheme.colorScheme.onSecondary
+                        )
+                    ) {
+                        Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Đặt cho Màn hình khóa")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onApplyTarget(WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Đặt cho cả hai màn hình")
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Đóng")
+            }
+        }
+    )
+}
+
+@Composable
+fun HyperOsOptimizationDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Default.Info, contentDescription = null) },
+        title = { Text("Tối ưu riêng cho Xiaomi Mi Pad 6 Pro") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Hệ điều hành HyperOS / MIUI thường tự tắt app chạy ngầm hoặc chặn đổi Màn hình khóa. Hãy thực hiện nhanh 3 bước sau để app hoạt động hoàn hảo 100%:",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    text = "1. Tiết kiệm pin -> Chọn \"Không hạn chế\" để đổi hình nền đúng giờ.",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = "2. Bật \"Tự khởi chạy\" (Autostart) để app tự chạy lại sau khi tắt/mở máy.",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = "3. Vào Cài đặt máy -> Màn hình khóa -> Tắt \"Băng chuyền hình nền\" (Wallpaper Carousel) để Màn hình khóa đổi được ảnh riêng biệt.",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = ComposeColor(0xFFFBBF24)
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { HyperOsHelper.openBatteryOptimizationSettings(context) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Tắt hạn chế pin", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { HyperOsHelper.openXiaomiAutostart(context) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Tự khởi chạy", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Đã hiểu")
+            }
+        }
+    )
+}
+
+/**
+ * Định dạng hiển thị chu kỳ thời gian thân thiện bằng tiếng Việt.
+ */
+fun formatIntervalLabel(minutes: Long): String {
+    return when {
+        minutes < 60L -> "$minutes phút"
+        minutes % 1440L == 0L -> "${minutes / 1440L} ngày"
+        minutes % 60L == 0L -> "${minutes / 60L} giờ"
+        else -> "${minutes / 60L} giờ ${minutes % 60L} phút"
+    }
+}

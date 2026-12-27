@@ -544,10 +544,15 @@ object OnlineWallpaperEngine {
             raw = BitmapFactory.decodeFile(targetFile.absolutePath, opts) ?: return false
             rendered = renderBitmap(raw, targetW, targetH, scaleMode)
 
-            val wm = WallpaperManager.getInstance(context)
-            runCatching { wm.suggestDesiredDimensions(targetW, targetH) }
-            wm.setBitmap(rendered, null, true, flags)
-            true
+                      LiveWallpaperBridge.applyOrSyncWallpaper(
+              context = context,
+              rawBitmap = raw,
+              processedBitmap = rendered,
+              flags = flags,
+              targetW = targetW,
+              targetH = targetH
+          )
+                      
         } catch (_: Exception) {
             false
         } finally {

@@ -177,8 +177,9 @@ object MiPad6ProProfile {
     const val LANDSCAPE_HEIGHT = 1800
     const val PORTRAIT_WIDTH = 1800
     const val PORTRAIT_HEIGHT = 2880
-}
-
+    const val SQUARE_SIZE = 2880 // Khung vuông chống zoom khi xoay ngang/dọc trên HyperOS
+    const val SAFE_ZONE_SIZE = 1800 // Vùng an toàn hiển thị trọn vẹn ở cả 2 chiều xoay
+}   
 /**
  * Chế độ áp dụng hình nền cho Màn hình chính & Màn hình khóa
  */
@@ -205,6 +206,14 @@ enum class ApplyMode(val title: String, val subtitle: String) {
  * Chế độ căn chỉnh ảnh tối ưu cho màn hình 11" tỷ lệ 16:10 của Mi Pad 6 Pro
  */
 enum class ScaleMode(val title: String, val description: String) {
+    MIPAD_SMART_BLUR_SQUARE(
+        "Xoay tự do 2880×2880 (Nền mờ chống zoom)",
+        "Khuyên dùng: giữ trọn 100% ảnh ở cả chiều ngang lẫn dọc, không bị zoom lệch"
+    ),
+    MIPAD_SMART_BLUR_LANDSCAPE(
+        "Ngang 2.8K (Nền mờ thông minh)",
+        "Ảnh ngang tràn viền 100%; ảnh dọc tự giữ nguyên giữa nền mờ, không cắt đầu/chân"
+    ),
     MIPAD_LANDSCAPE_CROP(
         "Ngang 2.8K (Lấp đầy)",
         "Cắt vừa khít 2880×1800 (16:10), sắc nét, không viền đen"
@@ -230,7 +239,7 @@ data class WallpaperConfig(
     val intervalMinutes: Long = 30L,
     val isAutoEnabled: Boolean = false,
     val isRandomOrder: Boolean = true,
-    val scaleMode: ScaleMode = ScaleMode.MIPAD_LANDSCAPE_CROP,
+    val scaleMode: ScaleMode = ScaleMode.MIPAD_SMART_BLUR_SQUARE,
     val lastHomeIndex: Int = -1,
     val lastLockIndex: Int = -1,
     val currentHomeUri: String? = null,
@@ -282,9 +291,9 @@ object WallpaperConfigStore {
 
         val scaleMode = runCatching {
             ScaleMode.valueOf(
-                prefs.getString(KEY_SCALE_MODE, ScaleMode.MIPAD_LANDSCAPE_CROP.name)!!
+                prefs.getString(KEY_SCALE_MODE, ScaleMode.MIPAD_SMART_BLUR_SQUARE.name)!!
             )
-        }.getOrDefault(ScaleMode.MIPAD_LANDSCAPE_CROP)
+        }.getOrDefault(ScaleMode.MIPAD_SMART_BLUR_SQUARE)
 
         return WallpaperConfig(
             homeWallpapers = parseJsonList(prefs.getString(KEY_HOME_LIST, "[]")),
@@ -600,7 +609,7 @@ object MiPadWallpaperEngine {
      * Giải mã ảnh độ phân giải cao an toàn (chống OutOfMemoryError),
      * xử lý tỷ lệ chuẩn 2.8K Mi Pad 6 Pro và đặt qua WallpaperManager.
      */
-    private fun setSingleWallpaper(
+        private fun setSingleWallpaper(
         context: Context,
         uriString: String,
         flags: Int,
@@ -612,10 +621,12 @@ object MiPadWallpaperEngine {
             val uri = Uri.parse(uriString)
             val targetW = when (scaleMode) {
                 ScaleMode.MIPAD_PORTRAIT_CROP -> MiPad6ProProfile.PORTRAIT_WIDTH
+                ScaleMode.MIPAD_SMART_BLUR_SQUARE -> MiPad6ProProfile.SQUARE_SIZE
                 else -> MiPad6ProProfile.LANDSCAPE_WIDTH
             }
             val targetH = when (scaleMode) {
                 ScaleMode.MIPAD_PORTRAIT_CROP -> MiPad6ProProfile.PORTRAIT_HEIGHT
+                ScaleMode.MIPAD_SMART_BLUR_SQUARE -> MiPad6ProProfile.SQUARE_SIZE
                 else -> MiPad6ProProfile.LANDSCAPE_HEIGHT
             }
 
@@ -645,6 +656,8 @@ object MiPadWallpaperEngine {
 
             // Bước 4: Áp dụng qua WallpaperManager (API 24+ hỗ trợ cờ SYSTEM / LOCK riêng biệt)
             val wm = WallpaperManager.getInstance(context)
+            // Khóa kích thước gợi ý để HyperOS đồng bộ đúng chiều khi chuyển chế độ
+            runCatching { wm.suggestDesiredDimensions(targetW, targetH) }
             wm.setBitmap(processedBitmap, null, true, flags)
             true
         } catch (e: Exception) {
@@ -676,6 +689,43 @@ object MiPadWallpaperEngine {
         val matrix = Matrix()
 
         when (scaleMode) {
+            ScaleMode.MIPAD_SMART_BLUR_SQUARE -> {
+                // Nền mờ 2880x2880, đặt ảnh gốc trọn vẹn trong vùng an toàn 1800x1800 ở giữa
+                // => Xoay ngang hay dọc đều thấy nguyên 100% ảnh, không bao giờ bị zoom hay cắt góc
+                drawBlurredBackground(canvas, source, targetW, targetH, paint)
+                val safeSize = MiPad6ProProfile.SAFE_ZONE_SIZE.toFloat()
+                val scale = min(safeSize / srcW, safeSize / srcH)
+                val dx = (targetW - srcW * scale) / 2f
+                val dy = (targetH - srcH * scale) / 2f
+                matrix.setScale(scale, scale)
+                matrix.postTranslate(dx, dy)
+                canvas.drawBitmap(source, matrix, paint)
+            }
+
+            ScaleMode.MIPAD_SMART_BLUR_LANDSCAPE -> {
+                // Ảnh ngang gần 16:10 thì tràn viền 100%; ảnh dọc/lệch nhiều thì tự giữ nguyên giữa nền mờ
+                val srcRatio = srcW / srcH
+                val targetRatio = targetW.toFloat() / targetH.toFloat()
+                val ratioDiff = max(srcRatio / targetRatio, targetRatio / srcRatio)
+                if (ratioDiff <= 1.28f) {
+                    val scale = max(targetW / srcW, targetH / srcH)
+                    val dx = (targetW - srcW * scale) / 2f
+                    val dy = (targetH - srcH * scale) / 2f
+                    matrix.setScale(scale, scale)
+                    matrix.postTranslate(dx, dy)
+                    canvas.drawColor(Color.BLACK)
+                    canvas.drawBitmap(source, matrix, paint)
+                } else {
+                    drawBlurredBackground(canvas, source, targetW, targetH, paint)
+                    val scale = min(targetW / srcW, targetH / srcH)
+                    val dx = (targetW - srcW * scale) / 2f
+                    val dy = (targetH - srcH * scale) / 2f
+                    matrix.setScale(scale, scale)
+                    matrix.postTranslate(dx, dy)
+                    canvas.drawBitmap(source, matrix, paint)
+                }
+            }
+
             ScaleMode.MIPAD_LANDSCAPE_CROP, ScaleMode.MIPAD_PORTRAIT_CROP -> {
                 // Center-Crop: Lấp đầy toàn bộ màn hình 2.8K không bị méo hình
                 val scale = max(targetW / srcW, targetH / srcH)
@@ -700,6 +750,89 @@ object MiPadWallpaperEngine {
         }
         return output
     }
+
+    /**
+     * Vẽ lớp nền mờ bokeh mịn bằng Box Blur 3 lượt (thuần Kotlin, nhẹ RAM).
+     */
+    private fun drawBlurredBackground(
+        canvas: Canvas,
+        source: Bitmap,
+        targetW: Int,
+        targetH: Int,
+        paint: Paint
+    ) {
+        val blurW = if (targetW >= targetH) 128 else 96
+        val blurH = if (targetH >= targetW) 128 else 96
+        val small = Bitmap.createBitmap(blurW, blurH, Bitmap.Config.ARGB_8888)
+        try {
+            val smallCanvas = Canvas(small)
+            val srcW = source.width.toFloat()
+            val srcH = source.height.toFloat()
+            val cropScale = max(blurW / srcW, blurH / srcH)
+            val cropMatrix = Matrix().apply {
+                setScale(cropScale, cropScale)
+                postTranslate((blurW - srcW * cropScale) / 2f, (blurH - srcH * cropScale) / 2f)
+            }
+            smallCanvas.drawBitmap(source, cropMatrix, paint)
+
+            val radius = 5
+            val pixels = IntArray(blurW * blurH)
+            val temp = IntArray(blurW * blurH)
+            small.getPixels(pixels, 0, blurW, 0, 0, blurW, blurH)
+
+            repeat(3) {
+                for (y in 0 until blurH) {
+                    val rowOffset = y * blurW
+                    for (x in 0 until blurW) {
+                        var rSum = 0
+                        var gSum = 0
+                        var bSum = 0
+                        var count = 0
+                        val startX = (x - radius).coerceAtLeast(0)
+                        val endX = (x + radius).coerceAtMost(blurW - 1)
+                        for (nx in startX..endX) {
+                            val c = pixels[rowOffset + nx]
+                            rSum += Color.red(c)
+                            gSum += Color.green(c)
+                            bSum += Color.blue(c)
+                            count++
+                        }
+                        temp[rowOffset + x] = Color.rgb(rSum / count, gSum / count, bSum / count)
+                    }
+                }
+                for (x in 0 until blurW) {
+                    for (y in 0 until blurH) {
+                        var rSum = 0
+                        var gSum = 0
+                        var bSum = 0
+                        var count = 0
+                        val startY = (y - radius).coerceAtLeast(0)
+                        val endY = (y + radius).coerceAtMost(blurH - 1)
+                        for (ny in startY..endY) {
+                            val c = temp[ny * blurW + x]
+                            rSum += Color.red(c)
+                            gSum += Color.green(c)
+                            bSum += Color.blue(c)
+                            count++
+                        }
+                        pixels[y * blurW + x] = Color.rgb(rSum / count, gSum / count, bSum / count)
+                    }
+                }
+            }
+
+            small.setPixels(pixels, 0, blurW, 0, 0, blurW, blurH)
+
+            val bgMatrix = Matrix().apply {
+                setScale(targetW.toFloat() / blurW, targetH.toFloat() / blurH)
+            }
+            canvas.drawBitmap(small, bgMatrix, paint)
+            canvas.drawColor(Color.argb(75, 8, 12, 20))
+        } finally {
+            small.recycle()
+        }
+    }
+}
+        
 }
 
 // ==============================================================================

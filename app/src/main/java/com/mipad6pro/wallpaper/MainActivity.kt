@@ -18,6 +18,7 @@
  *    implementation("androidx.compose.ui:ui-graphics")
  *    implementation("androidx.compose.material3:material3")
  *    implementation("androidx.work:work-runtime-ktx:2.9.1")
+ 
  *
  * 3. Mở file `app/src/main/AndroidManifest.xml`, thêm các quyền sau trước thẻ <application>:
  *    <uses-permission android:name="android.permission.SET_WALLPAPER" />
@@ -413,12 +414,18 @@ object MiPadWallpaperEngine {
     /**
      * Tự động chọn hình nền tiếp theo dựa trên chế độ hiện tại và áp dụng ngay.
      */
-    suspend fun applyNextWallpaper(context: Context): ChangeResult = withContext(Dispatchers.IO) {
+        suspend fun applyNextWallpaper(
+        context: Context,
+        fromBackground: Boolean = false
+    ): ChangeResult = withContext(Dispatchers.IO) {
+        val onlineSettings = OnlineWallpaperStore.load(context)
+        if (onlineSettings.source != WallpaperSource.LOCAL) {
+            return@withContext OnlineWallpaperEngine.applyOnlineWallpapers(context, fromBackground)
+        }
         val config = WallpaperConfigStore.load(context)
         val homePool = config.homeWallpapers
         val lockPool = if (config.useSeparatePools) config.lockWallpapers else config.homeWallpapers
-
-        when (config.applyMode) {
+      when (config.applyMode) {
             ApplyMode.HOME_ONLY -> {
                 if (homePool.isEmpty()) {
                     return@withContext ChangeResult(false, "Chưa có hình nền nào trong kho ảnh!")
@@ -852,7 +859,7 @@ class WallpaperChangeWorker(
         if (!config.isAutoEnabled) return Result.success()
 
         return try {
-            MiPadWallpaperEngine.applyNextWallpaper(applicationContext)
+            MiPadWallpaperEngine.applyNextWallpaper(applicationContext, fromBackground = true)
 
             // Nếu người dùng đặt thời gian < 15 phút, tự động lên lịch lượt kế tiếp
             if (config.intervalMinutes < 15L) {
@@ -880,10 +887,12 @@ object WallpaperScheduler {
         val minutes = config.intervalMinutes.coerceIn(1L, 10080L)
         if (minutes >= 15L) {
             workManager.cancelUniqueWork(SHORT_WORK_NAME)
-            val request = PeriodicWorkRequestBuilder<WallpaperChangeWorker>(
-                minutes,
-                TimeUnit.MINUTES
-            ).build()
+                      val constraints = OnlineWallpaperEngine.buildNetworkConstraints(context)
+          val request = PeriodicWorkRequestBuilder<WallpaperChangeWorker>(
+              minutes,
+              TimeUnit.MINUTES
+          ).setConstraints(constraints).build()
+
             workManager.enqueueUniquePeriodicWork(
                 PERIODIC_WORK_NAME,
                 ExistingPeriodicWorkPolicy.UPDATE,
@@ -896,10 +905,12 @@ object WallpaperScheduler {
     }
 
     fun scheduleShortIntervalNext(context: Context, minutes: Long) {
-        val request = OneTimeWorkRequestBuilder<WallpaperChangeWorker>()
-            .setInitialDelay(minutes.coerceAtLeast(1L), TimeUnit.MINUTES)
-            .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(
+              val constraints = OnlineWallpaperEngine.buildNetworkConstraints(context)
+      val request = OneTimeWorkRequestBuilder<WallpaperChangeWorker>()
+          .setInitialDelay(minutes.coerceAtLeast(1L), TimeUnit.MINUTES)
+          .setConstraints(constraints)
+          .build()
+           WorkManager.getInstance(context).enqueueUniqueWork(
             SHORT_WORK_NAME,
             ExistingWorkPolicy.REPLACE,
             request
@@ -986,6 +997,7 @@ object HyperOsHelper {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+       WifiChangeMonitor.register(applicationContext)
         setContent {
             MiPadStudioTheme {
                 MiPadWallpaperApp()
@@ -1629,7 +1641,10 @@ fun ControlDashboardPane(
                 }
             }
         }
-
+        OnlineWallpaperSettingsCard(
+            onScheduleChanged = { WallpaperScheduler.syncSchedule(context, config) }
+        )
+        
         // 4. CARD TỐI ƯU HIỂN THỊ 2.8K MI PAD 6 PRO
         Card(
             shape = RoundedCornerShape(18.dp),

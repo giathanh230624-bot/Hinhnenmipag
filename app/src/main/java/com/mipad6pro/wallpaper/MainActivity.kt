@@ -1050,6 +1050,7 @@ fun MiPadWallpaperApp() {
     var customMinutesInput by remember { mutableStateOf(config.intervalMinutes.toString()) }
     var selectedImageForDialog by remember { mutableStateOf<String?>(null) }
     var showClearConfirmDialog by remember { mutableStateOf(false) }
+    var activeMainPage by remember { mutableIntStateOf(0) }
     var showHyperOsGuideDialog by remember { mutableStateOf(false) }
 
     // Hàm cập nhật cấu hình tập trung & tự động đồng bộ lịch chạy ngầm
@@ -1111,12 +1112,37 @@ fun MiPadWallpaperApp() {
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background
     ) { innerPadding ->
+          Column(
+         modifier = Modifier
+             .fillMaxSize()
+             .padding(innerPadding)
+     ) {
+         MainPageSwitcherBar(
+             activePage = activeMainPage,
+             onPageSelected = { activeMainPage = it }
+         )
+
+         if (activeMainPage == 1) {
+             DragonBall4KPage(
+                 modifier = Modifier
+                     .weight(1f)
+                     .fillMaxWidth(),
+                 isTabletWide = isTabletWide,
+                 onWallpaperUpdated = {
+                     config = WallpaperConfigStore.load(context)
+                 },
+                 onShowMessage = { msg ->
+                     scope.launch { snackbarHostState.showSnackbar(msg) }
+                 }
+             )
+         } else
+
         if (isTabletWide) {
             // GIAO DIỆN 2 CỘT CHUYÊN DỤNG CHO XIAOMI MI PAD 6 PRO (11" 16:10)
             Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
+                    .weight(1f)
+                    .fillMaxWidth()
                     .padding(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
@@ -1169,8 +1195,8 @@ fun MiPadWallpaperApp() {
             // GIAO DIỆN 1 CỘT (Khi dùng Chia đôi màn hình / Cửa sổ nổi / Dọc hẹp)
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
+                    .weight(1f)
+                    .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -1215,6 +1241,7 @@ fun MiPadWallpaperApp() {
                     onImageClick = { clickedUri -> selectedImageForDialog = clickedUri }
                 )
             }
+        }
         }
     }
 
